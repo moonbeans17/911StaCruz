@@ -37,7 +37,7 @@ function csv(rows) {
 const residentHealth = new Set(roleGroups['Health station']);
 const safety = new Set(roleGroups['Public safety']);
 
-export function createOperations(db) {
+function migrateSqlite(db) {
   for (const table of ['reports', 'service_requests']) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'barangay')) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN barangay TEXT NOT NULL DEFAULT 'local'`);
@@ -65,6 +65,10 @@ export function createOperations(db) {
       INSERT OR IGNORE INTO records ${requestSelect} WHERE id = new.id;
     END;`);
 
+}
+
+export function createOperations(db) {
+  if (!db.postgres) migrateSqlite(db);
   const fetchRecord = db.prepare('SELECT * FROM records WHERE barangay = ? AND module = ? AND id = ?');
   const put = db.prepare(`INSERT INTO records (id,barangay,module,title,contact,status,source,owner,data,created,updated)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
@@ -72,24 +76,13 @@ export function createOperations(db) {
   const preference = db.prepare('SELECT actions FROM permissions WHERE barangay = ? AND user_type = ? AND module = ?');
   const findBarangay = db.prepare('SELECT * FROM barangays WHERE id = ?');
 
-  function audit(account, module, action, id = '', before = {}, after = {}) {
+  async function audit(account, module, action, id = '', before = {}, after = {}) {
     const changes = Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
       .map(key => [key, { before: before[key] ?? null, after: after[key] ?? null }]));
-    log.run(account.barangay, account.username, module, action, id, JSON.stringify(changes), now());
+    (await log.run(account.barangay, account.username, module, action, id, JSON.stringify(changes), now()));
   }
 
-  function transaction(fn) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
 
   const platform = account => account?.username === 'admin' && account.role === 'admin' && account.barangay === 'local';
   function allowed(account, key, action) {
@@ -100,8 +93,8 @@ export function createOperations(db) {
     if (account.role === 'admin') return true;
     if (account.role !== 'staff') return false;
     if (!account.userType) return staffModules.has(key) && action !== 'delete';
-    const configured = preference.get(account.barangay, account.userType, key);
-    if (configured) return JSON.parse(configured.actions).includes(action);
+    const configured = account.moduleActions?.[key];
+    if (configured) return configured.includes(action);
     if (residentHealth.has(account.userType)) return modules[key].health && action !== 'delete';
     if (safety.has(account.userType)) {
       return key === 'incidents' && ['view', 'edit'].includes(action) ||
@@ -123,14 +116,14 @@ export function createOperations(db) {
     return { ...row, data: JSON.parse(row.data) };
   }
 
-  function related(barangay, module, id) {
+  async function related(barangay, module, id) {
     if (!reference.test(id)) fail(400, 'Enter a valid linked record number.');
-    const row = fetchRecord.get(barangay, module, id.toUpperCase()) || fetchRecord.get(barangay, module, id.toLowerCase());
+    const row = (await fetchRecord.get(barangay, module, id.toUpperCase())) || (await fetchRecord.get(barangay, module, id.toLowerCase()));
     if (!row) fail(400, 'The linked record was not found in this barangay.');
     return row;
   }
 
-  function readFields(key, data, barangay) {
+  async function readFields(key, data, barangay) {
     const config = modules[key];
     const clean = {};
     for (const field of config.fields || []) {
@@ -151,7 +144,7 @@ export function createOperations(db) {
         if (field.type === 'datetime-local' && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(item)) fail(400, 'Enter a valid schedule.');
         if (field.type === 'number' && (!/^\d{1,8}$/.test(item))) fail(400, 'Enter a nonnegative whole number.');
         const linked = { resident: 'residents', business: 'businesses', blotter: 'blotters' }[field.type];
-        clean[field.key] = linked ? related(barangay, linked, item).id : item;
+        clean[field.key] = linked ? (await related(barangay, linked, item)).id : item;
       }
     }
     if (config.linked && !clean.residentId) fail(400, 'Enter a resident number.');
@@ -171,19 +164,19 @@ export function createOperations(db) {
     return after;
   }
 
-  function save(account, key, body, row = null, self = false) {
+  async function save(account, key, body, row = null, self = false) {
     const config = modules[key];
     const previous = row && parse(row);
-    const data = readFields(key, body.data, account.barangay);
+    const data = await readFields(key, body.data, account.barangay);
     if (previous?.data.requestType) data.requestType = previous.data.requestType;
     const title = text(body.title, 150, true);
     let owner = row?.owner || (self ? account.username : null);
     if (key === 'residents' && !self && body.portalUsername) {
       const username = text(body.portalUsername, 40, true).toLowerCase();
-      const member = db.prepare("SELECT 1 FROM accounts WHERE username=? AND barangay=? AND role='user'").get(username, account.barangay);
+      const member = (await db.prepare("SELECT 1 FROM accounts WHERE username=? AND barangay=? AND role='user'").get(username, account.barangay));
       if (!member) fail(400, 'The resident account was not found in this barangay.');
       if (owner && owner !== username) fail(409, 'This record is already linked to a resident account.');
-      const existing = db.prepare("SELECT id FROM records WHERE barangay=? AND module='residents' AND owner=?").get(account.barangay, username);
+      const existing = (await db.prepare("SELECT id FROM records WHERE barangay=? AND module='residents' AND owner=?").get(account.barangay, username));
       if (existing && existing.id !== row?.id) fail(409, 'That account already has a resident profile.');
       owner = username;
     }
@@ -192,40 +185,44 @@ export function createOperations(db) {
     const status = row ? self && row.status === 'Verified' ? 'Unverified' :
       transition(config, row.status, self ? row.status : body.status) : config.statuses?.[0] || 'Active';
     if (config.statuses?.includes('Released') && ['Approved', 'Released'].includes(status)) {
-      if (!data.residentId || related(account.barangay, 'residents', data.residentId).status !== 'Verified') {
+      if (!data.residentId || (await related(account.barangay, 'residents', data.residentId)).status !== 'Verified') {
         fail(400, 'Link a verified resident before approving or releasing this request.');
       }
     }
     if (key === 'patients') {
-      const duplicate = db.prepare("SELECT id FROM records WHERE barangay=? AND module='patients' AND json_extract(data,'$.residentId')=? AND id<>?")
-        .get(account.barangay, data.residentId, id);
+      const duplicate = (await db.prepare("SELECT id FROM records WHERE barangay=? AND module='patients' AND json_extract(data,'$.residentId')=? AND id<>?")
+        .get(account.barangay, data.residentId, id));
       if (duplicate) fail(409, 'This resident already has a patient record.');
     }
     if (data.digitalId && status !== 'Verified') delete data.digitalId;
     if (previous?.status === 'Verified' && key === 'residents' && previous.data.digitalId && status === 'Verified') {
       data.digitalId = previous.data.digitalId;
     }
-    return transaction(() => {
+    return db.transaction(async () => {
       if (row) {
-        db.prepare('UPDATE records SET title=?,contact=?,status=?,data=?,updated=?,owner=? WHERE id=? AND barangay=? AND module=?')
-          .run(title, data.contact || '', status, JSON.stringify(data), created, owner, id, account.barangay, key);
+        (await db.prepare('UPDATE records SET title=?,contact=?,status=?,data=?,updated=?,owner=? WHERE id=? AND barangay=? AND module=?')
+          .run(title, data.contact || '', status, JSON.stringify(data), created, owner, id, account.barangay, key));
       } else {
-        put.run(id, account.barangay, key, title, data.contact || '', status, self ? 'Mobile' : 'Onsite',
-          owner, JSON.stringify(data), created, created);
+        (await put.run(id, account.barangay, key, title, data.contact || '', status, self ? 'Mobile' : 'Onsite',
+          owner, JSON.stringify(data), created, created));
       }
-      audit(account, key, row ? 'edit' : 'create', id,
+      await audit(account, key, row ? 'edit' : 'create', id,
         previous ? { title: previous.title, status: previous.status, owner: previous.owner, ...hiddens(previous.data) } : {},
         { title, status, owner, ...hiddens(data) });
-      return parse(fetchRecord.get(account.barangay, key, id));
+      return parse((await fetchRecord.get(account.barangay, key, id)));
     });
   }
 
-  function list(account, key, params, exporting = false) {
+  async function list(account, key, params, exporting = false) {
     const filters = ['r.barangay = ?', 'r.module = ?'];
     const values = [account.barangay, key];
     const q = params.get('q')?.trim().slice(0, 100);
     let source = 'records r';
-    if (q?.length >= 3) {
+    if (q?.length >= 3 && db.postgres) {
+      const pattern = '%' + q.replace(/[\\%_]/g, '\\    if (q?.length >= 3) {') + '%';
+      filters.push('(r.title ILIKE ? OR r.contact ILIKE ? OR r.id ILIKE ?)');
+      values.push(pattern, pattern, pattern);
+    } else if (q?.length >= 3) {
       source = 'record_search JOIN records r ON r.rowid = record_search.rowid';
       filters.push('record_search MATCH ?');
       values.push('"' + q.replaceAll('"', '""') + '"');
@@ -242,7 +239,8 @@ export function createOperations(db) {
     if (key === 'residents') {
       if (params.get('gender')) { filters.push("json_extract(r.data,'$.gender')=?"); values.push(params.get('gender')); }
       if (params.get('sector')) {
-        filters.push("EXISTS (SELECT 1 FROM json_each(r.data,'$.sector') WHERE value=?)");
+        filters.push(db.postgres ? "EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.data::jsonb->'sector') AS sector(value) WHERE value=?)" :
+          "EXISTS (SELECT 1 FROM json_each(r.data,'$.sector') WHERE value=?)");
         values.push(params.get('sector'));
       }
       if (params.get('digitalId') === 'issued') filters.push("json_extract(r.data,'$.digitalId') IS NOT NULL");
@@ -255,43 +253,43 @@ export function createOperations(db) {
     if (date.test(to || '')) { filters.push(dateColumn + ' <= ?'); values.push(to + 'T23:59:59.999'); }
     const predicate = ' WHERE ' + filters.join(' AND ');
     const size = [10, 25, 50, 100].includes(Number(params.get('size'))) ? Number(params.get('size')) : 10;
-    const total = db.prepare('SELECT count(*) AS count FROM ' + source + predicate).get(...values).count;
+    const total = (await db.prepare('SELECT count(*) AS count FROM ' + source + predicate).get(...values)).count;
     const page = Math.min(Math.max(1, Math.floor(Number(params.get('page')) || 1)), Math.max(1, Math.ceil(total / size)));
-    const sort = { name: 'r.title COLLATE NOCASE ASC', oldest: 'r.created ASC', updated: 'r.updated DESC' }[params.get('sort')];
+    const sort = { name: 'lower(r.title) ASC', oldest: 'r.created ASC', updated: 'r.updated DESC' }[params.get('sort')];
     if (exporting && total > 50_000) fail(400, 'Narrow your filters to export up to 50,000 rows.');
     const fields = `r.id,r.title,r.status,r.source,r.created,r.updated,
-      json_extract(r.data,'$.gender') AS gender,json_extract(r.data,'$.birthDate') AS birthDate,
+      json_extract(r.data,'$.gender') AS gender,json_extract(r.data,'$.birthDate') AS "birthDate",
       json_extract(r.data,'$.stock') AS stock,json_extract(r.data,'$.low') AS low,
       json_extract(r.data,'$.expiry') AS expiry`;
-    const rows = db.prepare('SELECT ' + fields + ' FROM ' + source + predicate +
+    const rows = (await db.prepare('SELECT ' + fields + ' FROM ' + source + predicate +
       ' ORDER BY ' + (typeof sort === 'string' ? sort : 'r.created DESC') + ', r.id DESC LIMIT ? OFFSET ?')
-      .all(...values, exporting ? total : size, exporting ? 0 : (page - 1) * size);
+      .all(...values, exporting ? total : size, exporting ? 0 : (page - 1) * size));
     return { rows, total, page, size };
   }
 
-  function dashboard(account, healthOnly, params) {
+  async function dashboard(account, healthOnly, params) {
     const from = params.get('from');
     const to = params.get('to');
     const range = [date.test(from || '') ? from : '', date.test(to || '') ? to + 'T23:59:59.999Z' : '9999'];
-    const counts = db.prepare(`SELECT module,count(*) AS total,
+    const counts = (await db.prepare(`SELECT module,count(*) AS total,
       sum(CASE WHEN status IN ('Pending','Unverified','Filed') THEN 1 ELSE 0 END) AS attention
-      FROM records WHERE barangay=? AND created BETWEEN ? AND ? GROUP BY module`).all(account.barangay, ...range);
+      FROM records WHERE barangay=? AND created BETWEEN ? AND ? GROUP BY module`).all(account.barangay, ...range));
     if (!healthOnly && allowed(account, 'incidents', 'view')) {
-      const incident = db.prepare("SELECT count(*) AS total, sum(stage<>'Resolved') AS attention FROM reports WHERE barangay=? AND received BETWEEN ? AND ?")
-        .get(account.barangay, ...range);
+      const incident = (await db.prepare("SELECT count(*) AS total, sum(CASE WHEN stage<>'Resolved' THEN 1 ELSE 0 END) AS attention FROM reports WHERE barangay=? AND received BETWEEN ? AND ?")
+        .get(account.barangay, ...range));
       counts.push({ module: 'incidents', ...incident });
     }
     const permitted = counts.filter(item => allowed(account, item.module, 'view') && (!healthOnly || modules[item.module].health));
-    const monthly = db.prepare(`SELECT module,substr(created,1,7) AS month,count(*) AS total FROM records
-      WHERE barangay=? AND created BETWEEN ? AND ? GROUP BY module,month ORDER BY month DESC`).all(account.barangay, ...range);
+    const monthly = (await db.prepare(`SELECT module,substr(created,1,7) AS month,count(*) AS total FROM records
+      WHERE barangay=? AND created BETWEEN ? AND ? GROUP BY module,month ORDER BY month DESC`).all(account.barangay, ...range));
     const totals = new Map();
     for (const row of monthly) {
       if (permitted.some(item => item.module === row.module)) totals.set(row.month, (totals.get(row.month) || 0) + row.total);
     }
-    return { counts: permitted, months: [...totals].slice(0, 12), barangay: findBarangay.get(account.barangay).name };
+    return { counts: permitted, months: [...totals].slice(0, 12), barangay: (await findBarangay.get(account.barangay)).name };
   }
 
-  function incident(account, method, id, action, payload, params) {
+  async function incident(account, method, id, action, payload, params) {
     check(account, 'incidents', method === 'GET' ? 'view' : 'edit');
     if (!id) {
       const q = text(params.get('q') || '', 100);
@@ -302,75 +300,80 @@ export function createOperations(db) {
       const args = [account.barangay, q, q, q, status, status, severity, severity, from, to + 'T23:59:59.999Z'];
       const where = `WHERE barangay=? AND (instr(lower(category),lower(?))>0 OR instr(lower(remarks),lower(?))>0 OR instr(id,?)>0)
         AND (?='' OR stage=?) AND (?='' OR json_extract(response,'$.severity')=?) AND received BETWEEN ? AND ?`;
-      const total = db.prepare('SELECT count(*) AS total FROM reports ' + where).get(...args).total;
+      const total = (await db.prepare('SELECT count(*) AS total FROM reports ' + where).get(...args)).total;
       const size = [10, 25, 50, 100].includes(Number(params.get('size'))) ? Number(params.get('size')) : 10;
       const page = Math.min(Math.max(1, Math.floor(Number(params.get('page')) || 1)), Math.max(1, Math.ceil(total / size)));
       const query = `SELECT id,category AS title,stage AS status,received AS created,received AS updated,
         'Mobile' AS source,latitude,longitude,json_extract(response,'$.severity') AS severity FROM reports ${where}`;
-      const rows = db.prepare(query + ' ORDER BY received DESC LIMIT ? OFFSET ?').all(...args,size,(page-1)*size);
+      const rows = (await db.prepare(query + ' ORDER BY received DESC LIMIT ? OFFSET ?').all(...args,size,(page-1)*size));
       // shortcut: cap map markers to the latest 250 matches; use clustered map queries for larger deployments.
-      const pins = db.prepare(query + ' AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY received DESC LIMIT 250').all(...args);
+      const pins = (await db.prepare(query + ' AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY received DESC LIMIT 250').all(...args));
       return { rows, pins, total, page, size };
     }
-    const row = db.prepare('SELECT * FROM reports WHERE id=? AND barangay=?').get(id, account.barangay);
+    const row = (await db.prepare('SELECT * FROM reports WHERE id=? AND barangay=?').get(id, account.barangay));
     if (!row) fail(404, 'Incident not found.');
     const data = JSON.parse(row.response);
     if (method === 'GET' && action === 'photo') {
       if (!row.photo) fail(404, 'Photo unavailable.');
-      audit(account, 'incidents', 'view photo', id);
+      await audit(account, 'incidents', 'view photo', id);
       return { binary: row.photo, mime: 'image/jpeg' };
     }
     if (method === 'GET') {
-      audit(account, 'incidents', 'view', id);
+      await audit(account, 'incidents', 'view', id);
       const { photo, response, ...report } = row;
       return { ...report, title: row.category, status: row.stage, data, hasPhoto: Boolean(photo), created: row.received, source: 'Mobile',
-        history: history(account, 'incidents', id) };
+        history: await history(account, 'incidents', id) };
     }
     const next = transition(modules.incidents, row.stage, payload.status);
-    const changes = readFields('incidents', payload.data, account.barangay);
+    const changes = await readFields('incidents', payload.data, account.barangay);
     if (next === 'Dispatched' && !changes.responder) fail(400, 'Assign a responder before dispatching.');
-    transaction(() => {
-      db.prepare('UPDATE reports SET stage=?,response=? WHERE id=? AND barangay=?').run(next, JSON.stringify(changes), id, account.barangay);
-      audit(account, 'incidents', 'edit', id, { status: row.stage, ...data }, { status: next, ...changes });
+    await db.transaction(async () => {
+      (await db.prepare('UPDATE reports SET stage=?,response=? WHERE id=? AND barangay=?').run(next, JSON.stringify(changes), id, account.barangay));
+      await audit(account, 'incidents', 'edit', id, { status: row.stage, ...data }, { status: next, ...changes });
     });
     return { id, status: next };
   }
 
-  function history(account, key, id) {
-    return db.prepare("SELECT actor,action,at,changes FROM activity WHERE barangay=? AND module=? AND record=? AND action IN ('create','edit','issue ID','dispense') ORDER BY activity.id DESC LIMIT 100")
-      .all(account.barangay, key, id).map(row => ({ ...row, changes: JSON.parse(row.changes) }));
+  async function history(account, key, id) {
+    return (await db.prepare("SELECT actor,action,at,changes FROM activity WHERE barangay=? AND module=? AND record=? AND action IN ('create','edit','issue ID','dispense') ORDER BY activity.id DESC LIMIT 100")
+      .all(account.barangay, key, id)).map(row => ({ ...row, changes: JSON.parse(row.changes) }));
   }
 
   async function handle({ account, method, path, params, read }) {
     const [, key, id, action] = path.split('/');
     if (key === 'public' && method === 'GET') {
-      const barangay = findBarangay.get(params.get('barangay') || account?.barangay || 'local');
+      const barangay = (await findBarangay.get(params.get('barangay') || account?.barangay || 'local'));
       if (!barangay) fail(404, 'Barangay not found.');
-      const events = db.prepare(`SELECT title,json_extract(data,'$.date') AS date,json_extract(data,'$.venue') AS venue,
-        json_extract(data,'$.organizer') AS organizer,json_extract(data,'$.limit') AS participantLimit,
+      const events = (await db.prepare(`SELECT title,json_extract(data,'$.date') AS date,json_extract(data,'$.venue') AS venue,
+        json_extract(data,'$.organizer') AS organizer,json_extract(data,'$.limit') AS "participantLimit",
         json_extract(data,'$.details') AS details
         FROM records WHERE barangay=? AND module IN ('events','health-events')
-        AND json_extract(data,'$.date')>=? ORDER BY date LIMIT 50`).all(barangay.id, now().slice(0, 10));
+        AND json_extract(data,'$.date')>=? ORDER BY date LIMIT 50`).all(barangay.id, now().slice(0, 10)));
       return { barangay, events };
     }
     if (!account) fail(401, 'Sign in to continue.');
+    if (account.userType) {
+      const rules = await db.prepare('SELECT module,actions FROM permissions WHERE barangay=? AND user_type=?')
+        .all(account.barangay,account.userType);
+      account = {...account,moduleActions:Object.fromEntries(rules.map(rule => [rule.module,JSON.parse(rule.actions)]))};
+    }
     if (key === 'catalog' && method === 'GET') {
       const catalog = Object.fromEntries(Object.keys(modules).map(key => [key, actions.filter(action => allowed(account, key, action))])
         .filter(([, permissions]) => permissions.includes('view')));
-      return { permissions: catalog, barangay: findBarangay.get(account.barangay) };
+      return { permissions: catalog, barangay: (await findBarangay.get(account.barangay)) };
     }
     if (key === 'notifications' && method === 'GET') {
       const incidents = allowed(account, 'incidents', 'view')
-        ? db.prepare("SELECT count(*) AS count FROM reports WHERE barangay=? AND stage='Received'").get(account.barangay).count : 0;
-      const documents = db.prepare("SELECT module,count(*) AS count FROM records WHERE barangay=? AND status='Pending' GROUP BY module")
-        .all(account.barangay).filter(row => allowed(account, row.module, 'view')).reduce((sum,row) => sum + row.count, 0);
+        ? (await db.prepare("SELECT count(*) AS count FROM reports WHERE barangay=? AND stage='Received'").get(account.barangay)).count : 0;
+      const documents = (await db.prepare("SELECT module,count(*) AS count FROM records WHERE barangay=? AND status='Pending' GROUP BY module")
+        .all(account.barangay)).filter(row => allowed(account, row.module, 'view')).reduce((sum,row) => sum + row.count, 0);
       const latest = allowed(account, 'incidents', 'view')
-        ? db.prepare('SELECT id,received FROM reports WHERE barangay=? ORDER BY received DESC,id DESC LIMIT 1').get(account.barangay) : null;
+        ? (await db.prepare('SELECT id,received FROM reports WHERE barangay=? ORDER BY received DESC,id DESC LIMIT 1').get(account.barangay)) : null;
       return { incidents, documents, latest: latest?.id || null };
     }
     if (key === 'me') {
       if (account.role !== 'user') fail(403, 'Use a resident account.');
-      const row = db.prepare("SELECT * FROM records WHERE barangay=? AND module='residents' AND owner=?").get(account.barangay, account.username);
+      const row = (await db.prepare("SELECT * FROM records WHERE barangay=? AND module='residents' AND owner=?").get(account.barangay, account.username));
       if (method === 'POST') return save(account, 'residents', await read(), row, true);
       if (method === 'GET') return row ? parse(row) : null;
     }
@@ -387,13 +390,13 @@ export function createOperations(db) {
         const { latitude, longitude, battery } = await read();
         if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
           (battery != null && (!Number.isInteger(battery) || battery < 0 || battery > 100))) fail(400, 'Invalid GPS position.');
-        db.prepare(`INSERT INTO tanod_position VALUES (?,?,?,?,?,?) ON CONFLICT(barangay,username)
+        (await db.prepare(`INSERT INTO tanod_position VALUES (?,?,?,?,?,?) ON CONFLICT(barangay,username)
           DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,battery=excluded.battery,updated=excluded.updated`)
-          .run(account.barangay, account.username, latitude, longitude, battery ?? null, now());
+          .run(account.barangay, account.username, latitude, longitude, battery ?? null, now()));
         return { saved: true };
       }
       check(account, key, 'view');
-      return { rows: db.prepare('SELECT username,latitude,longitude,battery,updated FROM tanod_position WHERE barangay=? ORDER BY username').all(account.barangay)
+      return { rows: (await db.prepare('SELECT username,latitude,longitude,battery,updated FROM tanod_position WHERE barangay=? ORDER BY username').all(account.barangay))
         .map(row => ({ ...row, status: Date.now() - Date.parse(row.updated) < 90000 ? 'Active' : Date.now() - Date.parse(row.updated) < 600000 ? 'Offline' : 'Lost' })) };
     }
     if (key === 'dashboard' || key === 'reports' || key === 'health-overview') {
@@ -403,39 +406,39 @@ export function createOperations(db) {
     if (key === 'accounts') {
       check(account, key, method === 'GET' ? 'view' : 'edit');
       if (method === 'GET') {
-        return { rows: db.prepare('SELECT username,role,user_type AS userType FROM accounts WHERE barangay=? ORDER BY username').all(account.barangay),
-          rules: db.prepare('SELECT user_type,module,actions FROM permissions WHERE barangay=? ORDER BY user_type,module').all(account.barangay) };
+        return { rows: (await db.prepare('SELECT username,role,user_type AS "userType" FROM accounts WHERE barangay=? ORDER BY username').all(account.barangay)),
+          rules: (await db.prepare('SELECT user_type,module,actions FROM permissions WHERE barangay=? ORDER BY user_type,module').all(account.barangay)) };
       }
       const { userType, module, permissions } = await read();
       if (!types.includes(userType) || !Object.hasOwn(modules, module) || administration.has(module) ||
         !Array.isArray(permissions) || permissions.some(value => !actions.includes(value))) fail(400, 'Choose a valid user type, module and actions.');
       if (modules[module].health && !residentHealth.has(userType)) fail(400, 'Health modules require a health station user type.');
       if (permissions.some(value => value !== 'view') && !permissions.includes('view')) fail(400, 'Enable view before granting another action.');
-      const previous = preference.get(account.barangay, userType, module);
-      transaction(() => {
-        db.prepare(`INSERT INTO permissions VALUES (?,?,?,?) ON CONFLICT(barangay,user_type,module)
-          DO UPDATE SET actions=excluded.actions`).run(account.barangay, userType, module, JSON.stringify([...new Set(permissions)]));
-        audit(account, 'accounts', 'edit permissions', userType + '/' + module,
+      const previous = await preference.get(account.barangay, userType, module);
+      await db.transaction(async () => {
+        (await db.prepare(`INSERT INTO permissions VALUES (?,?,?,?) ON CONFLICT(barangay,user_type,module)
+          DO UPDATE SET actions=excluded.actions`).run(account.barangay, userType, module, JSON.stringify([...new Set(permissions)])));
+        await audit(account, 'accounts', 'edit permissions', userType + '/' + module,
           { permissions: previous ? JSON.parse(previous.actions) : 'Default' }, { permissions });
       });
       return { saved: true };
     }
     if (key === 'audit') {
       check(account, key, 'view');
-      const before = Number(params.get('before')) || Number.MAX_SAFE_INTEGER;
-      const page = db.prepare('SELECT * FROM activity WHERE barangay=? AND id<? ORDER BY id DESC LIMIT 100').all(account.barangay, before);
+      const before = Number(params.get('before')) || 2147483647;
+      const page = (await db.prepare('SELECT * FROM activity WHERE barangay=? AND id<? ORDER BY id DESC LIMIT 100').all(account.barangay, before));
       const rows = page.filter(row => !Object.hasOwn(modules, row.module) || !modules[row.module].health || allowed(account, row.module, 'view'));
       return { rows, next: page.length === 100 ? page.at(-1).id : null };
     }
     if (key === 'barangays') {
       check(account, key, method === 'GET' ? 'view' : 'create');
-      if (method === 'GET') return { rows: db.prepare('SELECT * FROM barangays ORDER BY name').all() };
+      if (method === 'GET') return { rows: (await db.prepare('SELECT * FROM barangays ORDER BY name').all()) };
       const data = await read();
       if (!slug.test(data.id || '')) fail(400, 'Use 2–40 lowercase letters, numbers or hyphens for the barangay code.');
       const name = text(data.name, 100, true);
-      transaction(() => {
-        if (!db.prepare('INSERT OR IGNORE INTO barangays VALUES (?,?)').run(data.id, name).changes) fail(409, 'That barangay code already exists.');
-        audit(account, key, 'create', data.id, {}, { name });
+      await db.transaction(async () => {
+        if (!(await db.prepare('INSERT INTO barangays VALUES (?,?) ON CONFLICT DO NOTHING').run(data.id, name)).changes) fail(409, 'That barangay code already exists.');
+        await audit(account, key, 'create', data.id, {}, { name });
       });
       return { saved: true };
     }
@@ -448,33 +451,33 @@ export function createOperations(db) {
         return save(account, key, payload);
       }
       const exporting = params.get('export') === 'csv';
-      const result = list(account, key, params, exporting);
+      const result = await list(account, key, params, exporting);
       if (!exporting) return result;
-      audit(account, key, 'export');
+      await audit(account, key, 'export');
       return { file: csv([['Record number','Name','Gender','Status','Source','Registered'],
         ...result.rows.map(row => [row.id,row.title,row.gender,row.status,row.source,row.created])]), filename: key + '.csv' };
     }
-    const row = fetchRecord.get(account.barangay, key, id);
+    const row = (await fetchRecord.get(account.barangay, key, id));
     if (!row) fail(404, 'Record not found.');
     if (method === 'GET') {
       if (action === 'print') {
         if (!modules[key].print && !(key === 'residents' && parse(row).data.digitalId)) fail(400, 'A printout is unavailable for this record.');
-        audit(account, key, 'print', id);
+        await audit(account, key, 'print', id);
       } else {
-        audit(account, key, 'view', id);
+        await audit(account, key, 'view', id);
       }
-      return { ...parse(row), barangayName: findBarangay.get(account.barangay).name, history: history(account, key, id) };
+      return { ...parse(row), barangayName: (await findBarangay.get(account.barangay)).name, history: await history(account, key, id) };
     }
     if (method === 'DELETE') {
       if (key === 'residents' || key === 'businesses' || key === 'blotters') {
         const linkedField = { residents: 'residentId', businesses: 'business', blotters: 'blotter' }[key];
-        if (db.prepare('SELECT 1 FROM records WHERE barangay=? AND json_extract(data,?)=? LIMIT 1').get(account.barangay, '$.' + linkedField, id)) {
+        if ((await db.prepare('SELECT 1 FROM records WHERE barangay=? AND json_extract(data,?)=? LIMIT 1').get(account.barangay, '$.' + linkedField, id))) {
           fail(409, 'This record is linked to another record.');
         }
       }
-      transaction(() => {
-        db.prepare('DELETE FROM records WHERE barangay=? AND module=? AND id=?').run(account.barangay, key, id);
-        audit(account, key, 'delete', id, { title: row.title, status: row.status, ...hiddens(parse(row).data) });
+      await db.transaction(async () => {
+        (await db.prepare('DELETE FROM records WHERE barangay=? AND module=? AND id=?').run(account.barangay, key, id));
+        await audit(account, key, 'delete', id, { title: row.title, status: row.status, ...hiddens(parse(row).data) });
       });
       return { saved: true };
     }
@@ -482,17 +485,18 @@ export function createOperations(db) {
       const payload = await read();
       const quantity = Number(payload.quantity);
       if (!Number.isSafeInteger(quantity) || quantity < 1) fail(400, 'Enter a positive whole quantity.');
-      const resident = payload.residentId ? related(account.barangay,'residents',text(payload.residentId,36,true)) : null;
-      return transaction(() => {
-        const current = parse(fetchRecord.get(account.barangay, key, id)).data;
+      const resident = payload.residentId ? await related(account.barangay,'residents',text(payload.residentId,36,true)) : null;
+      return db.transaction(async () => {
+        const stock = db.postgres ? db.prepare('SELECT * FROM records WHERE barangay=? AND module=? AND id=? FOR UPDATE') : fetchRecord;
+        const current = parse(await stock.get(account.barangay, key, id)).data;
         if (current.expiry && current.expiry < now().slice(0,10)) fail(400, 'This stock is expired.');
         const before = Number(current.stock || 0);
         if (quantity > before) fail(400, 'The quantity exceeds current stock.');
         current.stock = String(before - quantity);
         current.dispensed = String(Number(current.dispensed || 0) + quantity);
-        db.prepare('UPDATE records SET data=?,updated=? WHERE barangay=? AND module=? AND id=?')
-          .run(JSON.stringify(current),now(),account.barangay,key,id);
-        audit(account,key,'dispense',id,{stock:before},{stock:before-quantity,quantity,residentId:resident?.id ?? null});
+        (await db.prepare('UPDATE records SET data=?,updated=? WHERE barangay=? AND module=? AND id=?')
+          .run(JSON.stringify(current),now(),account.barangay,key,id));
+        await audit(account,key,'dispense',id,{stock:before},{stock:before-quantity,quantity,residentId:resident?.id ?? null});
         return { saved:true };
       });
     }
@@ -501,10 +505,10 @@ export function createOperations(db) {
       if (row.status !== 'Verified' || !data.photo) fail(400, 'Verify the resident and attach an ID photo first.');
       if (!data.digitalId) {
         data.digitalId = now();
-        transaction(() => {
-          db.prepare('UPDATE records SET data=?,updated=? WHERE barangay=? AND module=? AND id=?')
-            .run(JSON.stringify(data), now(), account.barangay, key, id);
-          audit(account, key, 'issue ID', id, {}, { digitalId: data.digitalId });
+        await db.transaction(async () => {
+          (await db.prepare('UPDATE records SET data=?,updated=? WHERE barangay=? AND module=? AND id=?')
+            .run(JSON.stringify(data), now(), account.barangay, key, id));
+          await audit(account, key, 'issue ID', id, {}, { digitalId: data.digitalId });
         });
       }
       return { issued: data.digitalId };
@@ -514,8 +518,3 @@ export function createOperations(db) {
 
   return { handle, audit, allowed, findBarangay, platform };
 }
-
-
-
-
-

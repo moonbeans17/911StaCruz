@@ -62,3 +62,11 @@ Sign in with an administrator or staff account and open the operations workspace
 Search uses a SQLite trigram index for names, contact numbers and record references from three characters. In a one-million-row synthetic local test, an exact contact search took about 8 ms. A common term matching all records took about 1.2 s to count and return the first page. This was an in-memory benchmark. Leaflet shows map positions with OpenStreetMap tiles.
 
 Run `node --test smoke.test.mjs` to check the legacy flows, tenant separation, a denied health role, resident verification and document release, medicine dispensing, and dispatch.
+
+## Vercel personal demo
+
+Deploy this repository with Vercel Hobby and a separate Neon Free project. Connect Neon to the Vercel project so the Production environment receives `DATABASE_URL` or `POSTGRES_URL`. Set a strong, sensitive `SOS_ADMIN_PASSWORD` for the first hosted account. The hosted admin uses its own credentials. The first API request initializes the PostgreSQL schema and enables persistent secure-cookie sessions.
+
+The deployment serves `frontend/` as static files and routes API requests to one function. The local SQLite files and backups are excluded. The demo uses test data and manual refresh for the staff queues and maps to limit background database activity. Vercel and Neon Free quotas can pause availability when exhausted.
+
+Set `SOS_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `node --test smoke.test.mjs` to test the Postgres adapter. Set `SOS_TEST_HOSTED=1` as well to exercise the hosted request routing.

@@ -190,7 +190,9 @@ $('ops-alerts').onclick = async event => {
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
   }
 };
-setInterval(refreshAlerts,5000);
+setInterval(() => {
+  if (document.documentElement.dataset.demo !== 'true' && !document.hidden) refreshAlerts();
+},5000);
 
 function updateUrl(key, params) {
   history.replaceState(null,'','#ops/' + key + (params.size ? '?' + params : ''));
@@ -332,7 +334,7 @@ function listView(key, initial) {
     }
   }
   load();
-  if (incident) polling = setInterval(load,10000);
+  if (incident && document.documentElement.dataset.demo !== 'true') polling = setInterval(() => { if (!document.hidden) load(); },10000);
   return load;
 }
 
@@ -670,7 +672,11 @@ function tracking(target,result,version) {
   }
   target.append(message,mapBox,list);
   update(result);
-  polling = setInterval(() => api('tracking').then(update).catch(() => {}),12000);
+  if (document.documentElement.dataset.demo !== 'true') {
+    polling = setInterval(() => { if (!document.hidden) api('tracking').then(update).catch(() => {}); },12000);
+  } else {
+    $('ops-actions').append(action('Refresh', () => api('tracking').then(update).catch(error => { message.textContent = error.message; })));
+  }
 }
 function accountRules(target,result) {
   target.append(link('Create account','#account','btn primary ops-button-link'),
@@ -795,8 +801,3 @@ async function renderRoute() {
   }
 }
 window.addEventListener('hashchange',renderRoute);
-
-
-
-
-

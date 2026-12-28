@@ -1,0 +1,6 @@
+{
+  "name": "911-sta-cruz",
+  "private": true,
+  "engines": {"node": "24.x"},
+  "dependencies": {"pg": "8.16.3"}
+}

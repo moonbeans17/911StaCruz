@@ -1,1 +1,2 @@
-import './backend/server.mjs';
+import { start } from './backend/server.mjs';
+start();

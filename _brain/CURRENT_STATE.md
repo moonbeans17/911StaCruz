@@ -12,3 +12,4 @@ Formal certificate templates, seal and signatory details were not supplied. Phys
 
 Last updated: 2026-12-28
 The local accounts were reset with authorization. The database backup is under database/data/. One administrator account remains. The short administrator password is accepted only on loopback HTTP, and routine account creation retains its minimum password length.
+Vercel Hobby project 911stacruz was created for a personal demo. The app has optional Neon PostgreSQL storage and a Vercel API entry point, with local SQLite retained. Both backend modes and hosted routing passed synthetic smoke tests. Neon Free connection is pending browser sign-in.

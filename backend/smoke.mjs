@@ -4,16 +4,29 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-test('resident submission and authenticated staff review', { timeout: 15000 }, async () => {
+test('resident submission and authenticated staff review', { timeout: 25000 }, async () => {
   const password = randomUUID();
+  const testDatabase = process.env.SOS_TEST_DATABASE_URL || '';
+  const hosted = process.env.SOS_TEST_HOSTED === '1';
   const server = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('../', import.meta.url),
-    env: { ...process.env, PORT: '0', SOS_HOST: '127.0.0.1', SOS_DB: ':memory:', SOS_ADMIN_PASSWORD: password, SOS_SECURE_COOKIES: '0' }
+    env: { ...process.env, PORT: '0', SOS_HOST: '127.0.0.1', SOS_DB: ':memory:', DATABASE_URL: testDatabase, POSTGRES_URL: '', SOS_ADMIN_PASSWORD: password, SOS_SECURE_COOKIES: '0', VERCEL: hosted ? '1' : '' }
   });
   try {
-    const [startup] = await once(server.stdout, 'data');
+    server.stderr.on('data', chunk => process.stderr.write(chunk));
+    const [startup] = await Promise.race([
+      once(server.stdout, 'data'),
+      once(server, 'exit').then(([code]) => { throw new Error('Test server stopped before startup with code ' + code); })
+    ]);
     const base = startup.toString().trim().split(' ').at(-1);
-    const get = (url, options) => fetch(base + url, options);
+    const get = (path, options) => {
+      const url = new URL(path,base);
+      if (hosted && url.pathname.startsWith('/api/')) {
+        url.searchParams.set('sos_route',url.pathname.slice(5));
+        url.pathname = '/api/handler';
+      }
+      return fetch(url,options);
+    };
     const post = (url, data, headers = {}) => get(url, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
@@ -35,9 +48,13 @@ test('resident submission and authenticated staff review', { timeout: 15000 }, a
     assert.equal((await post('/api/admin/accounts', { username: 'unauthorized', password, role: 'staff' }, user)).status, 403);
     const endpoint = '/api/staff/reports';
     const send = data => post('/api/reports', data, user);
-    assert.match(await (await get('/')).text(), /Report an emergency/);
-    for (const asset of ['/tokens.css', '/components.css', '/theme.js', '/icons/lucide--shield-plus.svg']) {
-      assert.equal((await get(asset)).status, 200);
+    if (!hosted) {
+      assert.match(await (await get('/')).text(), /Report an emergency/);
+      for (const asset of ['/tokens.css', '/components.css', '/theme.js', '/icons/lucide--shield-plus.svg']) {
+        assert.equal((await get(asset)).status, 200);
+      }
+    } else {
+      assert.equal((await (await get('/api/session')).json()).demo,true);
     }
     assert.equal((await get(endpoint)).status, 401);
     assert.equal((await get(endpoint, { headers: user })).status, 403);
@@ -140,7 +157,7 @@ test('resident submission and authenticated staff review', { timeout: 15000 }, a
     assert.equal((await get(ops + 'residents/' + resident.id,{headers:other})).status,404);
     assert.equal((await get(ops + 'incidents/' + requestId,{headers:other})).status,404);
     assert.equal((await get(ops + 'barangays',{headers:other})).status,403);
-    assert.equal((await get('/?barangay=second')).status,200);
+    if (!hosted) assert.equal((await get('/?barangay=second')).status,200);
     assert.equal((await (await get(ops + 'public?barangay=second')).json()).events.length,0);
     assert.equal((await get(endpoint,{headers:other}).then(response => response.json())).length,0);
     assert.equal((await get('/api/logout', { method: 'POST', headers })).status, 200);

@@ -5,3 +5,7 @@
 /_brain/decisions/ADR-PES-MVP-RULES.md
 /_brain/memory/pes_project.md
 /database/data/
+/node_modules/
+/.vercel/
+.env
+.env.*

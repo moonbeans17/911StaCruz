@@ -9,7 +9,7 @@ Account reset completed with a dated SQLite backup in database/data/. There is o
 
 ## Git Baseline
 
-- Base commit: 22b06df3a213392345a59bb5e00d9fe662cb662f
+- Base commit: c78976b5324068a7dc4538944274b6bde52279f2
 - Branch: main
 - Working tree at handoff: has uncommitted changes
-- Verification: Verified startup via node server.mjs and passed node --test smoke.test.mjs.
+- Verification: SQLite and hosted-mode PostgreSQL tests passed locally. Vercel deployment is pending the Neon connection.

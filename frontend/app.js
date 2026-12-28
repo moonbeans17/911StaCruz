@@ -1,6 +1,9 @@
 const byId = id => document.getElementById(id);
 const operationsUI = import('/operations.js');
 const portalBarangay = new URLSearchParams(location.search).get('barangay');
+const hostedDemo = location.hostname.endsWith('.vercel.app');
+byId('demo-banner').hidden = !hostedDemo;
+if (hostedDemo) document.documentElement.dataset.demo = 'true';
 const categories = {
   Crime: 'siren', Accident: 'car-front', Fire: 'flame', Flood: 'waves',
   Medical: 'heart-pulse', Other: 'circle-alert'
@@ -523,14 +526,14 @@ themePicker.addEventListener('change', () => {
 switchView();
 request('/api/session')
   .then(response => response.json())
-  .then(session => setAccount(session.account))
+  .then(session => {
+    if (session.demo) {
+      document.documentElement.dataset.demo = 'true';
+      byId('demo-banner').hidden = false;
+    }
+    setAccount(session.account);
+  })
   .catch(() => setAccount(null));
-setInterval(refreshInbox, 3000);
-
-
-
-
-
-
-
-
+setInterval(() => {
+  if (document.documentElement.dataset.demo !== 'true' && !document.hidden) refreshInbox();
+}, 3000);

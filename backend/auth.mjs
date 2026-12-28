@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { roleGroups } from '../frontend/modules.mjs';
 
@@ -26,10 +26,12 @@ function credentials(data, localAdmin = false) {
 }
 
 export async function createAuth(db, secure, loopback = false) {
-  const columns = db.prepare('PRAGMA table_info(accounts)').all().map(column => column.name);
-  if (!columns.includes('barangay')) db.exec("ALTER TABLE accounts ADD COLUMN barangay TEXT NOT NULL DEFAULT 'local'");
-  if (!columns.includes('user_type')) db.exec("ALTER TABLE accounts ADD COLUMN user_type TEXT NOT NULL DEFAULT ''");
-  const select = db.prepare('SELECT username, role, salt, hash, barangay, user_type AS userType FROM accounts WHERE username = ?');
+  if (!db.postgres) {
+    const columns = db.prepare('PRAGMA table_info(accounts)').all().map(column => column.name);
+    if (!columns.includes('barangay')) db.exec("ALTER TABLE accounts ADD COLUMN barangay TEXT NOT NULL DEFAULT 'local'");
+    if (!columns.includes('user_type')) db.exec("ALTER TABLE accounts ADD COLUMN user_type TEXT NOT NULL DEFAULT ''");
+  }
+  const select = db.prepare('SELECT username, role, salt, hash, barangay, user_type AS "userType" FROM accounts WHERE username = ?');
   const insert = db.prepare('INSERT INTO accounts (username, role, salt, hash, barangay, user_type) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING');
   const sessions = new Map();
   const dummySalt = randomBytes(16);
@@ -63,13 +65,14 @@ export async function createAuth(db, secure, loopback = false) {
     }
     const salt = randomBytes(16);
     const hash = await (bootstrap ? passwordHash(password, salt) : limitedHash(password, salt));
-    if (!insert.run(username, role, salt, hash, barangay, userType).changes) throw failure(409, 'That username is already in use.');
+    if (!(await insert.run(username, role, salt, hash, barangay, userType)).changes && !bootstrap) throw failure(409, 'That username is already in use.');
     return { username, role, barangay, userType };
   }
 
   let bootstrapPassword;
-  if (!db.prepare("SELECT 1 FROM accounts WHERE role = 'admin'").get()) {
+  if (!await db.prepare("SELECT 1 FROM accounts WHERE role = 'admin'").get()) {
     const configured = process.env.SOS_ADMIN_PASSWORD;
+    if (db.postgres && !configured) throw new Error('Set SOS_ADMIN_PASSWORD before starting the hosted demo.');
     const password = configured || randomBytes(24).toString('base64url');
     await create({ username: 'admin', password }, 'admin', true);
     if (!configured) bootstrapPassword = password;
@@ -80,8 +83,16 @@ export async function createAuth(db, secure, loopback = false) {
     return req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + cookieName + '=([a-f0-9]{64})(?:;|$)'))?.[1];
   }
 
-  function account(req) {
-    const session = sessions.get(token(req));
+  const digest = id => createHash('sha256').update(id).digest('hex');
+  async function account(req) {
+    const id = token(req);
+    if (!id) return null;
+    if (db.postgres) {
+      return await db.prepare(`SELECT a.username,a.role,a.barangay,a.user_type AS "userType"
+        FROM sessions s JOIN accounts a ON a.username=s.username WHERE s.token_hash=? AND s.expires>?`)
+        .get(digest(id), Date.now()) || null;
+    }
+    const session = sessions.get(id);
     if (!session || session.expires <= Date.now()) return null;
     return session.account;
   }
@@ -93,27 +104,36 @@ export async function createAuth(db, secure, loopback = false) {
   async function login(req, res, data) {
     const localRequest = loopback && !secure && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host || '');
     const { username, password } = credentials(data, localRequest);
-    const row = select.get(username);
+    const row = await select.get(username);
     const hash = await limitedHash(password, row?.salt || dummySalt);
     if (!row || !timingSafeEqual(hash, row.hash)) throw failure(401, 'Username or password is incorrect.');
     const now = Date.now();
-    for (const [id, session] of sessions) {
-      if (session.expires <= now || session.account.username === username) sessions.delete(id);
-    }
-    sessions.delete(token(req));
     const id = randomBytes(32).toString('hex');
     const current = { username, role: row.role, barangay: row.barangay, userType: row.userType };
-    sessions.set(id, { account: current, expires: now + sessionSeconds * 1000 });
+    const expires = now + sessionSeconds * 1000;
+    if (db.postgres) {
+      const previous = token(req);
+      await db.transaction(async () => {
+        await db.prepare('DELETE FROM sessions WHERE expires<=? OR token_hash=?').run(now, previous ? digest(previous) : '');
+        await db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(digest(id),username,expires);
+      });
+    } else {
+      for (const [id, session] of sessions) {
+        if (session.expires <= now || session.account.username === username) sessions.delete(id);
+      }
+      sessions.delete(token(req));
+      sessions.set(id, { account: current, expires });
+    }
     cookie(res, id, sessionSeconds);
     return current;
   }
 
-  function logout(req, res) {
-    sessions.delete(token(req));
+  async function logout(req, res) {
+    const id = token(req);
+    if (db.postgres && id) await db.prepare('DELETE FROM sessions WHERE token_hash=?').run(digest(id));
+    else sessions.delete(id);
     cookie(res, '', 0);
   }
 
   return { account, bootstrapPassword, create, login, logout };
 }
-
-
