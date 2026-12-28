@@ -7,9 +7,10 @@ Node smoke tests pass for registry, verification and approval, cross-tenant deni
 Official print forms and assets are pending. Current print previews are built from record fields. GPS and chime/desktop alerts require real device validation. Background alerts depend on an open web tab. Million-record fixture exact lookup was 8.3 ms and a common-term first page plus count was 1.2 s. The initial app was pushed to origin/main before the folder reorganization.
 Account reset completed with a dated SQLite backup in database/data/. There is one local admin. Verified its loopback login, HTTP host restriction, and the unchanged resident password policy. The server was restarted and old sessions ended.
 
+Deployment completed at https://911stacruz.vercel.app from GitHub f6788ee. Neon Free database 911stacruz-demo is connected only to Production. The hosted admin credential was set as a sensitive variable and saved separately in ignored database/data/. The local SQLite database was not uploaded.
+
 ## Git Baseline
 
-- Base commit: c78976b5324068a7dc4538944274b6bde52279f2
+- Deployed commit: f6788ee3300f9c57285470d3e21ef9ee746cc253
 - Branch: main
-- Working tree at handoff: has uncommitted changes
-- Verification: SQLite and hosted-mode PostgreSQL tests passed locally. Vercel deployment is pending the Neon connection.
+- Verification: SQLite and hosted-mode PostgreSQL tests passed locally. The hosted homepage, API, and admin session were verified.
