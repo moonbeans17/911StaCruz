@@ -82,7 +82,7 @@ export async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src-elem 'self' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='; img-src 'self' blob: data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'");
   const json = (status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(value));

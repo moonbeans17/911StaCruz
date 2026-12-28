@@ -14,3 +14,4 @@ Deployment completed at https://911stacruz.vercel.app from GitHub f6788ee. Neon 
 - Deployed commit: f6788ee3300f9c57285470d3e21ef9ee746cc253
 - Branch: main
 - Verification: SQLite and hosted-mode PostgreSQL tests passed locally. The hosted homepage, API, and admin session were verified.
+If the Codex annotation square returns after a desktop upgrade, inspect whether the overlay stylesheet is blocked and recompute its exact hash. Keep the allowlist scoped to style-src-elem.
