@@ -16,3 +16,4 @@ Deployment completed at https://911stacruz.vercel.app from GitHub f6788ee. Neon 
 - Verification: SQLite and hosted-mode PostgreSQL tests passed locally. The hosted homepage, API, and admin session were verified.
 If the Codex annotation square returns after a desktop upgrade, inspect whether the overlay stylesheet is blocked and recompute its exact hash. Keep the allowlist scoped to style-src-elem.
 The entry point now opens to sign-in or resident registration for guests. Signed-in staff and admins use the operations sidebar. Resident service forms remain available from the signed-in services view. The old Command center link redirects staff to operations.
+Five sidebar groups use native disclosure controls. Overview, Residents & Digital ID, and Health Station retain their previous presentation. The active module opens its group when visited directly.

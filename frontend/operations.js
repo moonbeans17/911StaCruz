@@ -82,20 +82,33 @@ function badge(value) {
   item.dataset.status = value || '';
   return item;
 }
+const collapsibleGroups = new Set(['Documents & Permits', 'Peace & Order', 'Community', 'Public Safety', 'Administration']);
+
 function syncNav() {
   const nav = $('ops-nav');
   const children = [];
   for (const group of groups) {
     const keys = Object.keys(group.modules).filter(key => allowed(key,'view'));
     if (!keys.length) continue;
-    children.push(el('p',group.label,'nav-label'));
+    const disclosure = collapsibleGroups.has(group.label) ? el('details', null, 'ops-nav-group') : null;
+    if (disclosure) {
+      const summary = el('summary', group.label, 'nav-item ops-group-toggle');
+      const icon = el('span', null, 'symbol i-files');
+      icon.setAttribute('aria-hidden', 'true');
+      summary.prepend(icon);
+      disclosure.append(summary);
+      children.push(disclosure);
+    } else {
+      children.push(el('p', group.label, 'nav-label'));
+    }
     for (const key of keys) {
       const item = link(modules[key].label,'#ops/' + key,'nav-item ops-link');
       item.dataset.module = key;
       const icon = el('span',null,'symbol ' + (modules[key].health ? 'i-heart-pulse' : key === 'incidents' ? 'i-siren' : key === 'tracking' ? 'i-map-pin' : key === 'dashboard' ? 'i-house' : 'i-files'));
       icon.setAttribute('aria-hidden','true');
       item.prepend(icon);
-      children.push(item);
+      if (disclosure) disclosure.append(item);
+      else children.push(item);
     }
   }
   nav.replaceChildren(...children);
@@ -774,8 +787,15 @@ async function renderRoute() {
   const [view,query] = location.hash.slice(1).split('?');
   const key = view === 'ops' ? Object.keys(catalog)[0] : view.startsWith('ops/') ? view.slice(4) : '';
   for (const item of $('ops-nav').querySelectorAll('[data-module]')) {
-    if (item.dataset.module === key) item.setAttribute('aria-current','page');
-    else item.removeAttribute('aria-current');
+    if (item.dataset.module === key) {
+      if (!item.hasAttribute('aria-current')) {
+        const disclosure = item.closest('.ops-nav-group');
+        if (disclosure) disclosure.open = true;
+      }
+      item.setAttribute('aria-current', 'page');
+    } else {
+      item.removeAttribute('aria-current');
+    }
   }
   document.body.classList.toggle('operations-mode',['staff','admin'].includes(account?.role));
   if (view === 'profile') return profile();

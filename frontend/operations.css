@@ -28,6 +28,22 @@
 .ops-link .symbol { width: 16px; height: 16px; }
 #ops-nav { padding-bottom: 16px; }
 #ops-nav .nav-label { margin-top: 14px; }
+.ops-nav-group { margin-top: 4px; }
+.ops-nav-group .ops-group-toggle { cursor: pointer; font-weight: 700; list-style: none; }
+.ops-group-toggle::-webkit-details-marker { display: none; }
+.ops-group-toggle .symbol { width: 16px; height: 16px; }
+.ops-group-toggle::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  margin-inline-start: auto;
+  transform: rotate(-45deg);
+}
+.ops-nav-group[open] > .ops-group-toggle { background: var(--desk-nav-active); }
+.ops-nav-group[open] > .ops-group-toggle::after { transform: rotate(45deg); }
+.ops-nav-group > .ops-link { margin-inline-start: 16px; margin-top: 3px; }
 body:has(#operations:not([hidden])) main { width: min(100%,1500px); padding: clamp(14px,2.5vw,34px); }
 .ops-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .ops-head h1 { font-size: var(--fs-page); margin: 0; }
