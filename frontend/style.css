@@ -47,8 +47,26 @@ h2 { margin: 0; font-size: var(--fs-title); }
 p { margin: 0; color: var(--secondary); }
 .card-pad { padding: clamp(16px, 3vw, 28px); }
 #report, .service-form { max-width: 810px; }
-#login, #account-details, #create-account { max-width: 510px; }
-.account-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+#account-details, #create-account { max-width: 510px; }
+.signin-layout, .resident-layout { display: block; }
+.signin-layout { background: var(--bg); }
+.signin-layout main { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.signin-layout #demo-banner { width: min(100%, 410px); padding: 12px 16px; font-size: var(--fs-body); }
+#auth { width: min(100%, 410px); }
+.auth-card { padding: clamp(22px, 5vw, 32px); }
+.auth-brand { padding: 0; margin-bottom: 24px; }
+.auth-card h1 { font-size: var(--fs-page); margin: 0 0 6px; }
+.auth-fields { display: grid; gap: 16px; margin-top: 19px; }
+.auth-fields .btn { width: 100%; }
+.auth-fields .field-note { margin-top: 6px; }
+#auth-status:not(:empty) { margin-top: 12px; }
+.auth-switch { display: block; margin: 16px auto 0; padding: 8px 0; border: 0; background: none; color: var(--tint); font: inherit; font-weight: 650; cursor: pointer; }
+.auth-switch:hover { text-decoration: underline; }
+.auth-switch:disabled { opacity: .55; }
+#account-link { text-decoration: none; }
+.resident-back { display: inline-block; margin-bottom: 14px; }
+.resident-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 24px; }
+.home-hero .resident-actions .btn { margin-top: 0; }
 #account-status:not(:empty), #account-identity { margin-bottom: 12px; }
 .access-note { max-width: 810px; }
 .access-note a { font-weight: 700; }
@@ -142,9 +160,3 @@ textarea.field { height: auto; padding: 10px; display: block; resize: vertical; 
   .submit-row { flex-direction: column; align-items: stretch; }
   .submit-row p:empty { display: none; }
 }
-
-
-
-
-
-

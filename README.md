@@ -20,7 +20,7 @@ With Node.js 24 or later:
 node server.mjs
 ```
 
-Open http://127.0.0.1:3000 and choose **Account**. On the first start with a new database, the server creates the `admin` account and prints its generated password. Set `SOS_ADMIN_PASSWORD` before that first start to provide your own password of at least 12 characters. Keep the password in a password manager. Accounts persist in SQLite and sessions end on server restart.
+Open http://127.0.0.1:3000 to sign in or register as a resident. On the first start with a new database, the server creates the `admin` account and prints its generated password. Set `SOS_ADMIN_PASSWORD` before that first start to provide your own password of at least 12 characters. Keep the password in a password manager. Accounts persist in SQLite and sessions end on server restart.
 
 | Role | Access |
 | --- | --- |
@@ -50,7 +50,7 @@ The portal uses the web-app-design token and component stylesheets with locally 
 
 ## Barangay operations
 
-Sign in with an administrator or staff account and open the operations workspace at `/#ops`. The sidebar shows the modules that the account's barangay and user type permit.
+Sign in with an administrator or staff account to open the operations workspace at `/#ops`. The sidebar shows the modules that the account's barangay and user type permit.
 
 - Residents register or update their own profile from **My resident profile**. Staff can create onsite records, link an existing resident account, review verification, and issue a Digital ID after the profile is verified and has a photo. The printed QR contains the barangay code and record number. Verify an ID by looking up the record in the registry.
 - Mobile service requests and onsite applications appear together in Documents & Permits. Open a record to process it. Approval and release require a linked verified resident. Print preview includes the barangay name, record fields and a signature line. Supply the barangay's approved forms, seal and signatory layout before using those previews as official documents.

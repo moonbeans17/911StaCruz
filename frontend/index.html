@@ -14,24 +14,16 @@
   <script src="/leaflet.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body>
-  <aside id="sidebar" class="sidebar">
-    <a class="brand" href="#"><span class="logo"><span class="symbol i-shield-plus" aria-hidden="true"></span></span><span><strong>Barangay SOS</strong><small>Resident services portal</small></span></a>
-    <nav class="nav" aria-label="Main navigation">
-      <a href="#" id="home-link" class="nav-item" aria-current="page"><span class="symbol i-house" aria-hidden="true"></span> Home</a>
-      <a href="#emergency" id="resident-link" class="nav-item"><span class="symbol i-siren" aria-hidden="true"></span> Report emergency</a>
-      <a href="#services" id="services-link" class="nav-item"><span class="symbol i-files" aria-hidden="true"></span> Document requests</a>
-      <a href="#account" id="account-link" class="nav-item">Account</a>
-      <a href="#profile" id="profile-link" class="nav-item" hidden>My resident profile</a>
-      <a href="#command-center" id="staff-link" class="nav-item"><span class="symbol i-inbox" aria-hidden="true"></span> Command center</a>
-    </nav>
+<body class="signin-layout">
+  <aside id="sidebar" class="sidebar" hidden>
+    <a class="brand" href="#ops"><span class="logo"><span class="symbol i-shield-plus" aria-hidden="true"></span></span><span><strong>Barangay SOS</strong><small>Resident services portal</small></span></a>
     <nav id="ops-nav" class="nav" aria-label="Barangay operations" hidden></nav>
   </aside>
   <dialog id="mobile-menu" aria-label="Navigation">
     <button class="btn menu-close" id="menu-close" type="button" aria-label="Close navigation"><span class="symbol i-x" aria-hidden="true"></span></button>
   </dialog>
   <div class="stage">
-    <header class="toolbar">
+    <header class="toolbar" id="portal-toolbar" hidden>
       <button class="btn menu-toggle" id="menu-toggle" type="button" aria-controls="mobile-menu" aria-expanded="false" aria-label="Open navigation"><span class="symbol i-menu" aria-hidden="true"></span></button>
       <span id="toolbar-title">Barangay services</span>
       <button id="ops-alerts" class="btn" type="button" hidden>Alerts</button>
@@ -42,15 +34,55 @@
           <option value="dark">Dark theme</option>
         </select>
       </label>
+      <a class="btn" href="#account" id="account-link">Account</a>
     </header>
     <main id="content">
+    <p id="session-loading" role="status">Checking your account…</p>
     <p id="demo-banner" class="card card-pad" hidden>Personal demo. Use fictional records and test photos only.</p>
-    <section id="home" aria-labelledby="home-title">
+    <section id="auth" aria-labelledby="auth-title" hidden>
+      <div class="card auth-card">
+        <div class="brand auth-brand">
+          <span class="logo"><span class="symbol i-shield-plus" aria-hidden="true"></span></span>
+          <span><strong>Barangay SOS</strong><small>Resident services portal</small></span>
+        </div>
+        <h1 id="auth-title" tabindex="-1">Sign in</h1>
+        <p id="auth-caption">Access your barangay account.</p>
+        <p id="auth-status" role="status"></p>
+        <form id="login" class="auth-fields">
+          <div>
+            <label class="label" for="username">Username</label>
+            <input class="field" id="username" name="username" autocomplete="username" minlength="3" maxlength="40" required>
+          </div>
+          <div>
+            <label class="label" for="password">Password</label>
+            <input class="field" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+          </div>
+          <button class="btn primary large" type="submit">Sign in</button>
+        </form>
+        <form id="register" class="auth-fields" hidden>
+          <div>
+            <label class="label" for="register-username">Username</label>
+            <input class="field" id="register-username" name="username" autocomplete="username" minlength="3" maxlength="40" required>
+          </div>
+          <div>
+            <label class="label" for="register-password">Password</label>
+            <input class="field" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="registration-password-hint" required>
+            <p id="registration-password-hint" class="field-note">Use at least 12 characters.</p>
+          </div>
+          <button class="btn primary large" type="submit">Create resident account</button>
+        </form>
+        <button class="auth-switch" id="auth-switch" type="button">Create a resident account</button>
+      </div>
+    </section>
+    <section id="home" aria-labelledby="home-title" hidden>
       <header class="home-hero card">
         <div class="hero-copy">
         <h1 id="home-title">Barangay services</h1>
         <p>Report an emergency or send a document request to your barangay.</p>
-        <a class="btn primary large" href="#emergency">Report emergency <span class="symbol i-arrow-right" aria-hidden="true"></span></a>
+        <div class="resident-actions">
+          <a class="btn primary large" href="#emergency">Report emergency <span class="symbol i-arrow-right" aria-hidden="true"></span></a>
+          <a class="btn large" href="#profile">My resident profile</a>
+        </div>
         </div>
         <div class="hero-mark" aria-hidden="true"><span class="symbol i-shield-plus" aria-hidden="true"></span></div>
       </header>
@@ -84,24 +116,11 @@
       </section>
     </section>
     <section id="account" aria-labelledby="account-title" hidden>
+      <a class="resident-back" href="#" hidden>Back to resident services</a>
       <header class="page-head">
         <h1 id="account-title">Account</h1>
       </header>
       <p id="account-status" role="status"></p>
-      <form id="login" class="card card-pad service-form">
-        <div>
-          <label class="label" for="username">Username</label>
-          <input class="field" id="username" name="username" autocomplete="username" minlength="3" maxlength="40" required>
-        </div>
-        <div>
-          <label class="label" for="password">Password</label>
-          <input class="field" id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
-        </div>
-        <div class="account-actions">
-          <button class="btn" type="submit" value="register">Create resident account</button>
-          <button class="btn primary large" type="submit" value="login">Sign in</button>
-        </div>
-      </form>
       <div id="account-details" class="card card-pad" hidden>
         <p id="account-identity"></p>
         <button id="logout" class="btn" type="button">Sign out</button>
@@ -139,12 +158,12 @@
       </form>
     </section>
     <section id="services" aria-labelledby="services-title" hidden>
+      <a class="resident-back" href="#" hidden>Back to resident services</a>
       <header class="page-head">
         <p class="context">Resident services</p>
         <h1 id="services-title">Request a document or service</h1>
         <p>Barangay staff use your contact details to follow up on your request.</p>
       </header>
-      <p id="service-access" class="access-note card card-pad">Sign in with a resident account to send a service request. <a href="#account" data-return="services">Sign in</a></p>
       <form id="service-form" class="card card-pad service-form" hidden>
         <div>
           <label class="label" for="service-type">Request type</label>
@@ -180,12 +199,12 @@
       </form>
     </section>
     <section id="resident" aria-labelledby="report-title" hidden>
+      <a class="resident-back" href="#" hidden>Back to resident services</a>
       <header class="page-head">
         <p class="context">Resident services</p>
         <h1 id="report-title">Report an emergency</h1>
         <p>Send incident details and your location to the barangay command center.</p>
       </header>
-      <p id="report-access" class="access-note card card-pad">Sign in with a resident account to submit an emergency report. <a href="#account" data-return="emergency">Sign in</a></p>
       <form id="report" class="card card-pad">
         <fieldset>
           <legend>What is the emergency?</legend>
@@ -225,26 +244,6 @@
         </div>
       </form>
     </section>
-    <section id="staff" aria-labelledby="staff-title" hidden>
-      <header class="page-head">
-        <p class="context">Barangay operations</p>
-        <h1 id="staff-title">Command center</h1>
-        <p>Review incoming emergencies and resident service requests.</p>
-      </header>
-      <p id="staff-access" class="access-note card card-pad">Sign in with a staff or admin account. <a href="#account" data-return="command-center">Sign in</a></p>
-      <div id="inbox" hidden>
-        <section class="card card-pad staff-queue" aria-labelledby="incident-inbox-title">
-          <h2 id="incident-inbox-title">Incident inbox</h2>
-          <p id="inbox-status" role="status">Loading incident reports…</p>
-          <div id="reports"></div>
-        </section>
-        <section class="card card-pad staff-queue" aria-labelledby="staff-services-title">
-          <h2 id="staff-services-title">Resident service requests</h2>
-          <p id="staff-services-status" role="status">Loading service requests…</p>
-          <div id="staff-services-list"></div>
-        </section>
-      </div>
-    </section>
     <section id="operations" aria-labelledby="ops-title" hidden>
       <div class="ops-head">
         <h1 id="ops-title">Barangay operations</h1>
@@ -254,6 +253,7 @@
       <div id="ops-content"></div>
     </section>
     <section id="profile" aria-labelledby="profile-title" hidden>
+      <a class="resident-back" href="#" hidden>Back to resident services</a>
       <header class="page-head"><h1 id="profile-title">My resident profile</h1><p>Staff verify your profile before they can approve a document request.</p></header>
       <p id="profile-status" role="status"></p>
       <div id="profile-content"></div>

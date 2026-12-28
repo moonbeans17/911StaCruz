@@ -25,7 +25,6 @@
 .operations-mode .sidebar .nav-item[aria-current], .operations-mode .sidebar .nav-item:hover { background: var(--desk-nav-active); }
 .operations-mode #sidebar .nav-item { min-height: 36px; font-size: var(--fs-body); }
 .operations-mode #sidebar .brand { margin-bottom: 4px; }
-.operations-mode #sidebar nav[aria-label="Main navigation"] { order: 2; }
 .ops-link .symbol { width: 16px; height: 16px; }
 #ops-nav { padding-bottom: 16px; }
 #ops-nav .nav-label { margin-top: 14px; }
@@ -108,4 +107,3 @@ body:has(#operations:not([hidden])) main { width: min(100%,1500px); padding: cla
   .print-id h2 { font-size: var(--fs-body); }
   .print-id img { max-width: 27mm; max-height: 28mm; margin: 3mm; }
 }
-

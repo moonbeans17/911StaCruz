@@ -24,10 +24,6 @@ let photo = null;
 let processingPhoto = false;
 let sending = false;
 let account = null;
-let returnRoute = '';
-let polling = false;
-let inboxVersion = '';
-let servicesVersion = '';
 const serviceTypes = { certificate: 'Barangay certificate', clearance: 'Barangay clearance', indigency: 'Certificate of indigency',
   'business-clearance': 'Business clearance', liquor: 'Liquor permit', signboards: 'Signboard permit', other: 'Other request' };
 const remarks = byId('remarks');
@@ -210,21 +206,23 @@ byId('service-form').addEventListener('submit', async event => {
 
 function switchView(event) {
   const [route, type] = location.hash.slice(1).split('?')[0].split('/');
-  const routes = { emergency: 'resident', services: 'services', 'command-center': 'staff', account: 'account', ops: 'operations', profile: 'profile' };
-  const view = Object.hasOwn(routes, route) ? routes[route] : 'home';
-  for (const [section, link] of Object.entries({ home: 'home', resident: 'resident', services: 'services', staff: 'staff', account: 'account', operations: null, profile: 'profile' })) {
+  const resident = account?.role === 'user';
+  const routes = resident ? { emergency: 'resident', services: 'services', account: 'account', profile: 'profile' }
+    : { ops: 'operations', account: 'account' };
+  const view = !account ? 'auth' : Object.hasOwn(routes, route) ? routes[route] : resident ? 'home' : 'operations';
+  if (view === 'operations' && route !== 'ops') history.replaceState(null, '', '#ops');
+  for (const section of ['auth', 'home', 'resident', 'services', 'account', 'operations', 'profile']) {
     byId(section).hidden = section !== view;
-    if (!link) continue;
-    if (section === view) byId(link + '-link').setAttribute('aria-current', 'page');
-    else byId(link + '-link').removeAttribute('aria-current');
   }
+  if (view === 'account') byId('account-link').setAttribute('aria-current', 'page');
+  else byId('account-link').removeAttribute('aria-current');
   if (view === 'services' && Object.hasOwn(serviceTypes, type)) byId('service-type').value = type;
   const heading = byId(view).querySelector('h1');
   byId('toolbar-title').textContent = {
-    home: 'Barangay services', services: 'Document requests', resident: 'Report emergency', staff: 'Command center', account: 'Account', operations: 'Barangay operations', profile: 'My resident profile'
-  }[view];
+    home: 'Barangay services', services: 'Document requests', resident: 'Report emergency',
+    account: 'Account', operations: 'Barangay operations', profile: 'My resident profile'
+  }[view] || 'Barangay SOS';
   document.title = view === 'home' ? 'Barangay SOS' : heading.textContent + ' · Barangay SOS';
-  if (view === 'staff') refreshInbox();
   if (event) {
     heading.tabIndex = -1;
     heading.focus();
@@ -233,198 +231,24 @@ function switchView(event) {
 }
 window.addEventListener('hashchange', switchView);
 
-function staffRequest(path, method = 'GET', resource = 'reports') {
-  return request('/api/staff/' + resource + path, { method });
-}
-
-function appendText(parent, tag, text) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  parent.append(node);
-  return node;
-}
-
-function renderReports(reports) {
-  const list = byId('reports');
-  const openIds = new Set([...list.querySelectorAll('details[open]')].map(item => item.id));
-  const existing = new Map([...list.children].map(item => [item.id, item]));
-  const nodes = reports.map(report => {
-    const previous = existing.get(report.id);
-    if (previous && previous.dataset.reviewed === String(report.reviewed)) return previous;
-    const item = document.createElement('details');
-    item.id = report.id;
-    item.dataset.reviewed = report.reviewed;
-    item.className = 'incident';
-    item.open = openIds.has(report.id);
-    const received = new Date(report.received).toLocaleString();
-    appendText(item, 'summary', `${report.category} · ${report.reviewed ? 'Reviewed' : 'New'} · ${received}`);
-    appendText(item, 'p', 'Reference ' + report.id.slice(0, 8).toUpperCase());
-    appendText(item, 'p', report.remarks || 'No incident details provided.');
-    if (report.latitude != null) {
-      const coordinates = `${report.latitude.toFixed(5)}, ${report.longitude.toFixed(5)}`;
-      const link = appendText(item, 'a', `${coordinates} (±${Math.round(report.accuracy)} m) · Open map`);
-      link.href = 'https://www.openstreetmap.org/?mlat=' + report.latitude + '&mlon=' +
-        report.longitude + '#map=17/' + report.latitude + '/' + report.longitude;
-      link.target = '_blank';
-      link.rel = 'noreferrer';
-    } else appendText(item, 'p', 'Location unavailable.');
-    if (report.hasPhoto) {
-      const photoButton = appendText(item, 'button', 'View photo');
-      photoButton.className = 'btn';
-      photoButton.addEventListener('click', async () => {
-        photoButton.disabled = true;
-        try {
-          const response = await staffRequest('/' + report.id + '/photo');
-          const reader = new FileReader();
-          reader.addEventListener('load', () => {
-            const img = document.createElement('img');
-            img.alt = 'Photo attached to this incident';
-            img.src = reader.result;
-            photoButton.replaceWith(img);
-          });
-          reader.addEventListener('error', () => {
-            photoButton.textContent = 'Retry photo';
-            photoButton.disabled = false;
-          });
-          reader.readAsDataURL(await response.blob());
-        } catch {
-          photoButton.textContent = 'Retry photo';
-          photoButton.disabled = false;
-        }
-      });
-    }
-    if (!report.reviewed) {
-      const button = appendText(item, 'button', 'Mark as reviewed');
-      button.className = 'btn';
-      button.addEventListener('click', async () => {
-        button.disabled = true;
-        try {
-          await staffRequest('/' + report.id + '/review', 'POST');
-          await refreshInbox();
-        } catch {
-          button.textContent = 'Retry marking as reviewed';
-        } finally {
-          button.disabled = false;
-        }
-      });
-    }
-    return item;
-  });
-  for (const [index, node] of nodes.entries()) {
-    const current = list.children[index];
-    if (current !== node) list.insertBefore(node, current || null);
-  }
-  const present = new Set(nodes);
-  for (const node of [...list.children]) {
-    if (!present.has(node)) node.remove();
-  }
-}
-
-async function refreshServices(key) {
-  const status = byId('staff-services-status');
-  try {
-    const items = await (await staffRequest('', 'GET', 'service-requests')).json();
-    if (account !== key) return;
-    const unread = items.filter(item => !item.reviewed).length;
-    const message = items.length ? `${unread} unreviewed · ${items.length} total` : 'No service requests received yet.';
-    if (status.textContent !== message) status.textContent = message;
-    const version = JSON.stringify(items.map(item => [item.id, item.reviewed]));
-    if (version === servicesVersion) return;
-    const list = byId('staff-services-list');
-    const open = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.id));
-    const rows = items.map(item => {
-      const row = document.createElement('details');
-      row.className = 'incident';
-      row.dataset.id = item.id;
-      row.open = open.has(item.id);
-      appendText(row, 'summary', `${serviceTypes[item.type]} · ${item.reviewed ? 'Reviewed' : 'New'} · ${new Date(item.received).toLocaleString()}`);
-      appendText(row, 'p', 'Reference ' + item.id.slice(0, 8).toUpperCase());
-      appendText(row, 'p', item.name);
-      appendText(row, 'p', item.contact);
-      appendText(row, 'p', item.details);
-      if (!item.reviewed) {
-        const button = appendText(row, 'button', 'Mark as reviewed');
-        button.className = 'btn';
-        button.addEventListener('click', async () => {
-          button.disabled = true;
-          try {
-            await staffRequest('/' + item.id + '/review', 'POST', 'service-requests');
-            await refreshInbox();
-          } catch {
-            button.textContent = 'Retry marking as reviewed';
-          } finally {
-            button.disabled = false;
-          }
-        });
-      }
-      return row;
-    });
-    list.replaceChildren(...rows);
-    servicesVersion = version;
-  } catch {
-    if (account === key) status.textContent = 'Could not refresh service requests. Retrying…';
-  }
-}
-
-async function refreshInbox() {
-  if (!canReview() || polling || byId('staff').hidden) return;
-  const key = account;
-  polling = true;
-  try {
-    const reports = await (await staffRequest('')).json();
-    if (key !== account) return;
-    byId('inbox').hidden = false;
-    const unread = reports.filter(report => !report.reviewed).length;
-    const message = reports.length ? `${unread} unreviewed · ${reports.length} total` : 'No reports received yet.';
-    if (byId('inbox-status').textContent !== message) byId('inbox-status').textContent = message;
-    if (!byId('staff').hidden) document.title = unread ? `(${unread}) Command center · Barangay SOS` : 'Command center · Barangay SOS';
-    const version = JSON.stringify(reports.map(report => [report.id, report.reviewed]));
-    if (inboxVersion !== version) {
-      renderReports(reports);
-      inboxVersion = version;
-    }
-    await refreshServices(key);
-  } catch (error) {
-    if (key !== account) return;
-    byId('inbox-status').textContent = 'Inbox update failed. Reconnecting…';
-  } finally {
-    polling = false;
-  }
-}
-
-function canReview() {
-  return !account?.userType && (account?.role === 'staff' || account?.role === 'admin');
-}
-
 function setAccount(current) {
   account = current;
   const resident = account?.role === 'user';
-  byId('login').hidden = Boolean(account);
+  const operator = account && !resident;
+  byId('session-loading').hidden = true;
+  document.body.classList.toggle('signin-layout', !account);
+  document.body.classList.toggle('resident-layout', resident);
+  byId('portal-toolbar').hidden = !account;
+  byId('sidebar').hidden = !operator;
+  byId('menu-toggle').hidden = !operator;
   byId('account-details').hidden = !account;
   byId('account-identity').textContent = account ? `Signed in as ${account.username} · ${account.role}` : '';
   byId('create-account').hidden = account?.role !== 'admin';
-  byId('report-access').hidden = resident;
-  byId('service-access').hidden = resident;
   byId('service-form').hidden = !resident;
-  byId('staff-link').hidden = resident || Boolean(account?.userType);
-  byId('profile-link').hidden = !resident;
-  byId('staff-access').hidden = canReview();
-  byId('inbox').hidden = !canReview();
-  if (!canReview()) {
-    inboxVersion = '';
-    servicesVersion = '';
-    byId('reports').replaceChildren();
-    byId('staff-services-list').replaceChildren();
-    byId('inbox-status').textContent = 'Loading incident reports…';
-    byId('staff-services-status').textContent = 'Loading service requests…';
-  }
+  for (const link of document.querySelectorAll('.resident-back')) link.hidden = !resident;
   updateSend();
-  refreshInbox();
+  switchView();
   operationsUI.then(module => module.setOperationsAccount(account)).catch(() => {});
-}
-
-for (const link of document.querySelectorAll('[data-return]')) {
-  link.addEventListener('click', () => { returnRoute = link.dataset.return; });
 }
 
 function postAccount(path, data) {
@@ -435,34 +259,65 @@ function postAccount(path, data) {
   });
 }
 
-byId('login').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const status = byId('account-status');
-  const data = Object.fromEntries(new FormData(form));
-  const register = event.submitter?.value === 'register';
-  for (const field of form.elements) field.disabled = true;
-  status.textContent = register ? 'Creating account…' : 'Signing in…';
-  try {
-    if (register) await postAccount('/api/register', { ...data, barangay: portalBarangay || 'local' });
-    const { account: current } = await (await postAccount('/api/login', data)).json();
-    setAccount(current);
-    form.reset();
-    status.textContent = '';
-    if (returnRoute) {
-      location.hash = returnRoute === 'command-center' && current.userType ? 'ops' : returnRoute;
-      returnRoute = '';
-    } else if (current.role === 'admin' || current.role === 'staff') {
-      location.hash = 'ops';
-    } else {
-      byId('logout').focus();
-    }
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    for (const field of form.elements) field.disabled = false;
-  }
+function authenticationMode(registering) {
+  byId('login').hidden = registering;
+  byId('register').hidden = !registering;
+  byId('auth-title').textContent = registering ? 'Create a resident account' : 'Sign in';
+  byId('auth-caption').textContent = registering ? 'Register to request services and report emergencies.' : 'Access your barangay account.';
+  byId('auth-switch').textContent = registering ? 'Already have an account? Sign in' : 'Create a resident account';
+  document.title = byId('auth-title').textContent + ' · Barangay SOS';
+}
+
+byId('auth-switch').addEventListener('click', () => {
+  const registering = byId('register').hidden;
+  byId('auth-status').textContent = '';
+  byId('password').value = '';
+  byId('register-password').value = '';
+  authenticationMode(registering);
+  byId(registering ? 'register-username' : 'username').focus();
 });
+
+for (const formId of ['login', 'register']) {
+  byId(formId).addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const status = byId('auth-status');
+    const data = Object.fromEntries(new FormData(form));
+    const registering = formId === 'register';
+    let registered = false;
+    for (const field of form.elements) field.disabled = true;
+    byId('auth-switch').disabled = true;
+    status.textContent = registering ? 'Creating account…' : 'Signing in…';
+    try {
+      if (registering) {
+        await postAccount('/api/register', { ...data, barangay: portalBarangay || 'local' });
+        registered = true;
+      }
+      const { account: current } = await (await postAccount('/api/login', data)).json();
+      form.reset();
+      authenticationMode(false);
+      status.textContent = '';
+      const deepLink = location.hash.slice(1).split(/[/?]/)[0];
+      if (current.role === 'user' ? !['emergency', 'services', 'profile'].includes(deepLink) : deepLink !== 'ops') {
+        history.replaceState(null, '', current.role === 'user' ? location.pathname + location.search : '#ops');
+      }
+      setAccount(current);
+      const heading = [...document.querySelectorAll('main > section')].find(section => !section.hidden)?.querySelector('h1');
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
+    } catch (error) {
+      if (registered) {
+        form.reset();
+        authenticationMode(false);
+        byId('username').value = data.username;
+        byId('password').focus();
+        status.textContent = 'Your account was created. Sign in to continue.';
+      } else status.textContent = error.message;
+    } finally {
+      for (const field of form.elements) field.disabled = false;
+      byId('auth-switch').disabled = false;
+    }
+  });
+}
 
 byId('create-account').addEventListener('submit', async event => {
   event.preventDefault();
@@ -484,7 +339,7 @@ byId('create-account').addEventListener('submit', async event => {
 byId('logout').addEventListener('click', async () => {
   try {
     await request('/api/logout', { method: 'POST' });
-    window.location.reload();
+    window.location.replace(location.pathname + location.search);
   } catch (error) {
     byId('account-status').textContent = error.message;
   }
@@ -523,7 +378,6 @@ themePicker.addEventListener('change', () => {
   applyAppearance();
   localStorage.setItem('barangay-appearance', appearance);
 });
-switchView();
 request('/api/session')
   .then(response => response.json())
   .then(session => {
@@ -534,6 +388,3 @@ request('/api/session')
     setAccount(session.account);
   })
   .catch(() => setAccount(null));
-setInterval(() => {
-  if (document.documentElement.dataset.demo !== 'true' && !document.hidden) refreshInbox();
-}, 3000);
