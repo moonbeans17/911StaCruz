@@ -4,6 +4,14 @@ Residents can report crime, accidents, fires, floods, medical incidents, and oth
 
 The home page also lets residents request a barangay certificate, barangay clearance, or another document or service. Residents receive a reference after submitting their name, contact details, and request purpose. Staff review these in the **Resident service requests** queue in the command center and can follow up using the submitted contact details.
 
+## Project layout
+
+| Folder | Contents |
+| --- | --- |
+| `backend/` | HTTP server, authentication, operations, and API smoke test |
+| `frontend/` | Browser pages, scripts, styles, icons, and shared form definitions |
+| `database/` | SQLite connection, base schema, and local data in `database/data/` |
+
 ## Run locally
 
 With Node.js 24 or later:
@@ -22,7 +30,7 @@ Open http://127.0.0.1:3000 and choose **Account**. On the first start with a new
 
 Staff can view an incident's photo and location and mark it reviewed. Use a separate browser profile for staff and resident testing.
 
-Reports are stored in `data/reports.sqlite`. The browser displays the report reference after the server saves it. Keep the report form open to retry after a connection failure. Staff alerts appear in the open inbox and browser title, with a refresh every three seconds.
+Reports are stored in `database/data/reports.sqlite`. Older checkouts can still start with a database at `data/reports.sqlite`. To move an older installation to the new path, stop the server and move the database and any SQLite sidecar files together. The browser displays the report reference after the server saves it. Keep the report form open to retry after a connection failure. Staff alerts appear in the open inbox and browser title, with a refresh every three seconds.
 
 ## Use from phones
 
@@ -54,5 +62,3 @@ Sign in with an administrator or staff account and open the operations workspace
 Search uses a SQLite trigram index for names, contact numbers and record references from three characters. In a one-million-row synthetic local test, an exact contact search took about 8 ms. A common term matching all records took about 1.2 s to count and return the first page. This was an in-memory benchmark. Leaflet shows map positions with OpenStreetMap tiles.
 
 Run `node --test smoke.test.mjs` to check the legacy flows, tenant separation, a denied health role, resident verification and document release, medicine dispensing, and dispatch.
-
-

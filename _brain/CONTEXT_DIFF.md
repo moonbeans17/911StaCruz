@@ -1,15 +1,13 @@
 # Context Diff
 
-> Record only material changes since the previous handoff. This is optional supporting context, not a replacement for `CURRENT_STATE.md`.
+- Current commit: 22b06df3a213392345a59bb5e00d9fe662cb662f
+- Branch: main
+- No valid handoff baseline found. Run handoff-baseline.ps1 and paste its output into LATEST_HANDOFF.md.
 
-## Since previous handoff
+## Changed files
 
-- [Modified file or changed fact]
+- No committed, staged, unstaged, or untracked file changes.
 
-## Not yet done
+## Use
 
-- [Pending validation, migration, deployment, or decision]
-
-## Evidence
-
-- [Source path, commit, test output, or ADR]
+Read only files that are directly relevant to the current task. The diff is an expansion aid, not permission to load every changed file.

@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { roleGroups } from './public/modules.mjs';
+import { roleGroups } from '../frontend/modules.mjs';
 
 const derive = promisify(scrypt);
 const sessionSeconds = 8 * 60 * 60;
@@ -26,10 +26,6 @@ function credentials(data, localAdmin = false) {
 }
 
 export async function createAuth(db, secure, loopback = false) {
-  db.exec(`CREATE TABLE IF NOT EXISTS accounts (
-    username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin', 'staff', 'user')),
-    salt BLOB NOT NULL, hash BLOB NOT NULL
-  )`);
   const columns = db.prepare('PRAGMA table_info(accounts)').all().map(column => column.name);
   if (!columns.includes('barangay')) db.exec("ALTER TABLE accounts ADD COLUMN barangay TEXT NOT NULL DEFAULT 'local'");
   if (!columns.includes('user_type')) db.exec("ALTER TABLE accounts ADD COLUMN user_type TEXT NOT NULL DEFAULT ''");

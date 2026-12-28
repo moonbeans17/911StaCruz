@@ -4,11 +4,11 @@ Barangay SOS now provides a reference-style operations workspace and a public re
 
 Public Safety has incident mapping, dispatch history, role-restricted tanod location sharing, and open-tab alerts. Health Station has dedicated roles, resident-linked records, medicine stock and dispensing, and referrals. Administration provides scoped dashboard totals, reports, permission rules, activity logs, and barangay provisioning.
 
-Server entry: server.mjs. Operations: operations.mjs, public/modules.mjs, public/operations.js, public/operations.css. Accounts and records use a barangay scope. The first local admin is the platform provisioning account. Health data requires a health station user type.
+Server entry: server.mjs, forwarding to backend/server.mjs. Backend auth and operations live in backend/. Browser files and shared form definitions live in frontend/. SQLite initialization and base schema live in database/, with ignored local data under database/data/. Accounts and records use a barangay scope. The first local admin is the platform provisioning account. Health data requires a health station user type.
 
 API tests passed for registry search, role permissions, tenant isolation, dispatch, document release, medicine dispensing and public events. Desktop and 375px registry/editor browser checks passed. Synthetic million-row benchmark: 8.3 ms exact contact lookup, 1193.6 ms count plus first page for a term matching every row. QR encoding self-check passed.
 
 Formal certificate templates, seal and signatory details were not supplied. Physical-device GPS and browser notification permissions need field verification. No closed-browser push delivery or production deployment is configured.
 
 Last updated: 2026-12-28
-The local accounts were reset with authorization. The database backup is under data/. One administrator account remains. The short administrator password is accepted only on loopback HTTP, and routine account creation retains its minimum password length.
+The local accounts were reset with authorization. The database backup is under database/data/. One administrator account remains. The short administrator password is accepted only on loopback HTTP, and routine account creation retains its minimum password length.
